@@ -1,3 +1,7 @@
+![Sherlog demo](docs/sherlog-demo.gif)
+
+**Live demo (recorded):** https://rakesh120205.github.io/incident-triage-agent/
+
 # AI Incident Triage Agent (meet Sherlog)
 
 An agentic workflow that takes an alert (for example "checkout-service restarting repeatedly"), **investigates it with tools**, retrieves matching **runbooks (RAG)**, diagnoses a **root cause with a confidence score**, proposes a **fix**, and stops at a **human approval gate** before anything is executed.
