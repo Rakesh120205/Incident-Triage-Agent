@@ -1,6 +1,6 @@
 ![Sherlog demo](docs/sherlog-demo.gif)
 
-**Live demo (recorded):** https://rakesh120205.github.io/incident-triage-agent/
+**Live demo (recorded):** https://rakesh120205.github.io/Incident-Triage-Agent/
 
 # AI Incident Triage Agent (meet Sherlog)
 
