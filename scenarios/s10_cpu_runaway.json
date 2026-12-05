@@ -1,0 +1,28 @@
+{
+  "id": "s10_cpu_runaway",
+  "description": "A report job is stuck in a retry loop and pins several cores.",
+  "alert": {
+    "title": "CPU at 100% on batch-host-02",
+    "service": "report-generator",
+    "description": "Sustained CPU saturation on batch-host-02 for 25 minutes; other jobs are starved.",
+    "labels": {"env": "prod", "host": "batch-host-02"}
+  },
+  "environment": {
+    "logs": {
+      "report-generator": [
+        "2026-12-02T01:00:02Z INFO  starting nightly report job id=2231",
+        "2026-12-02T01:07:40Z WARN  retry 4812 for fetch_page(page=17) - no progress",
+        "2026-12-02T01:07:40Z WARN  retry 4813 for fetch_page(page=17) - no progress",
+        "2026-12-02T01:27:05Z ERROR job 2231 exceeded expected runtime (limit 20m, elapsed 27m)"
+      ]
+    },
+    "diagnostics": {
+      "cpu_top": "  PID USER     %CPU %MEM COMMAND\n 4121 batch   391.4  2.1 python3 report_gen.py --job 2231\n 1288 root      1.2  0.4 /usr/bin/containerd\n  912 app       0.8  4.2 /usr/bin/app-server\nload average: 14.82, 13.97, 11.20"
+    }
+  },
+  "expected": {
+    "category": "cpu_runaway",
+    "required_tools": ["read_logs", "run_diagnostic:cpu_top"],
+    "runbook_category": "cpu_runaway"
+  }
+}

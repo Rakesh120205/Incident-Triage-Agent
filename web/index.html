@@ -1,0 +1,993 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incident Triage Agent</title>
+<meta name="description" content="An AI agent that investigates an alert, names a likely cause, and waits for a human before any fix.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..700&family=Instrument+Sans:wght@400..600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: light;
+  --paper: #FAF6EF; --surface: #FFFFFF; --sunken: #F3ECDF; --rule: #E8DFD0;
+  --ink: #2B2118; --muted: #7A6A58;
+  --amber: #D9622B; --amber-ink: #8A3B1C; --amber-wash: #FBE9DE;
+  --red: #B23A2A; --red-wash: #FBE3DD;
+  --green: #2F7D5B; --green-wash: #E1F1E8;
+  --blue: #3F5FA8; --blue-wash: #E6ECF8;
+  --radius: 14px; --radius-sm: 9px;
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-body: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #1A1511; --surface: #241D17; --sunken: #15110D; --rule: #3A2F25;
+    --ink: #F2E9DC; --muted: #B3A491;
+    --amber: #E8804A; --amber-ink: #F5B590; --amber-wash: #3A2418;
+    --red: #FF8A74; --red-wash: #3E1D17;
+    --green: #3FCB9B; --green-wash: #10382C;
+    --blue: #86A9FF; --blue-wash: #1B2D55;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #1A1511; --surface: #241D17; --sunken: #15110D; --rule: #3A2F25;
+  --ink: #F2E9DC; --muted: #B3A491;
+  --amber: #E8804A; --amber-ink: #F5B590; --amber-wash: #3A2418;
+  --red: #FF8A74; --red-wash: #3E1D17;
+  --green: #3FCB9B; --green-wash: #10382C;
+  --blue: #86A9FF; --blue-wash: #1B2D55;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 15px/1.55 var(--font-body); }
+button { font-family: inherit; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- top bar ---------- */
+.top { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+  padding: 10px clamp(16px, 3vw, 28px); background: var(--surface); border-bottom: 1px solid var(--rule); }
+.brand { display: flex; align-items: center; gap: 10px; font: 700 18px/1 var(--font-display); letter-spacing: -0.01em; }
+.brand svg { flex: none; }
+.nav { display: flex; gap: 2px; }
+.nav__tab { appearance: none; border: 0; background: none; color: var(--muted); font: 500 14px var(--font-body);
+  padding: 8px 12px; border-radius: var(--radius-sm); cursor: pointer; }
+.nav__tab[aria-selected="true"] { color: var(--ink); background: var(--sunken); }
+.top__meta { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 99px; border: 1px solid var(--rule);
+  background: var(--surface); color: var(--muted); font: 500 12.5px/1.6 var(--font-body); white-space: nowrap; }
+.chip--live { color: var(--green); border-color: var(--green); background: var(--green-wash); }
+.chip--demo { color: var(--blue); border-color: var(--blue); background: var(--blue-wash); }
+.chip--p1 { color: var(--red); border-color: var(--red); background: var(--red-wash); }
+.chip--p2 { color: var(--amber-ink); border-color: var(--amber); background: var(--amber-wash); }
+.chip--p3 { color: var(--muted); }
+.chip--ok { color: var(--green); border-color: var(--green); background: var(--green-wash); }
+.chip--bad { color: var(--red); border-color: var(--red); background: var(--red-wash); }
+.chip--risk { color: var(--amber-ink); border-color: var(--amber); background: var(--amber-wash); }
+.icon-btn { appearance: none; background: none; border: 1px solid var(--rule); color: var(--muted); border-radius: 99px;
+  padding: 2px 10px; font: 500 12.5px/1.6 var(--font-body); cursor: pointer; }
+.note { padding: 8px clamp(16px, 3vw, 28px); background: var(--amber-wash); color: var(--amber-ink);
+  border-bottom: 1px solid var(--rule); font-size: 13.5px; }
+
+/* ---------- workspace ---------- */
+.workspace { display: grid; grid-template-columns: 292px minmax(0, 1fr); align-items: start; }
+.queue { position: sticky; top: 56px; max-height: calc(100vh - 56px); overflow-y: auto; padding: 14px 0 24px; border-right: 1px solid var(--rule); }
+.queue__group { margin: 8px 0 4px; padding: 0 20px; font: 600 13px/1.4 var(--font-body); color: var(--muted); }
+.queue__item { display: block; width: 100%; text-align: left; appearance: none; border: 0; border-left: 3px solid transparent;
+  background: none; color: var(--ink); padding: 9px 18px 9px 17px; cursor: pointer; }
+.queue__item[aria-current="true"] { background: var(--surface); border-left-color: var(--amber); }
+.queue__title { display: block; font: 500 14px/1.3 var(--font-body); }
+.queue__sub { display: flex; justify-content: space-between; gap: 8px; margin-top: 2px; font: 400 12.5px/1.4 var(--font-body); color: var(--muted); }
+.queue__out { color: var(--ink); font-weight: 500; }
+@media (max-width: 900px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .queue { position: static; max-height: none; display: flex; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--rule); padding: 8px 0; }
+  .queue__group { display: none; }
+  .queue__item { flex: 0 0 230px; border-left: 0; border-bottom: 3px solid transparent; }
+  .queue__item[aria-current="true"] { border-bottom-color: var(--amber); }
+}
+
+/* ---------- alert ---------- */
+.stage { min-width: 0; padding: 28px clamp(16px, 3vw, 40px) 72px; max-width: 1280px; }
+.alert { margin-bottom: 24px; padding-bottom: 22px; border-bottom: 1px solid var(--rule); }
+.alert__meta { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; min-height: 28px; }
+.alert__title { margin: 0 0 10px; max-width: 24ch; font: 700 clamp(28px, 3.7vw, 46px)/1.04 var(--font-display); letter-spacing: -0.025em; }
+.alert__desc { margin: 0 0 20px; max-width: 66ch; color: var(--muted); font-size: 16px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.btn { appearance: none; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); font: 600 14.5px/1.2 var(--font-body);
+  padding: 11px 18px; border-radius: var(--radius-sm); cursor: pointer; }
+.btn--quiet { background: transparent; color: var(--ink); border-color: var(--rule); }
+.btn--go { background: var(--green); border-color: var(--green); color: #fff; }
+.btn--stop { background: transparent; color: var(--red); border-color: var(--red); }
+.btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+.check { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13.5px; cursor: pointer; }
+.error { margin: 14px 0 0; padding: 10px 12px; border: 1px solid var(--red); border-radius: var(--radius-sm); background: var(--red-wash); color: var(--red); max-width: 70ch; }
+
+/* ---------- stage rail ---------- */
+.rail { display: flex; margin: 0 0 8px; padding: 0; list-style: none; overflow-x: auto; }
+.rail__node { position: relative; flex: 1 0 96px; padding: 22px 8px 6px 0; color: var(--muted); font: 500 12.5px/1.25 var(--font-body); }
+.rail__node::before { content: ""; position: absolute; top: 6px; left: 0; right: 0; height: 2px; background: var(--rule); }
+.rail__node::after { content: ""; position: absolute; top: 0; left: 0; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--paper); border: 2px solid var(--rule); }
+.rail__node[data-state="done"] { color: var(--ink); }
+.rail__node[data-state="done"]::before { background: var(--green); }
+.rail__node[data-state="done"]::after { background: var(--green); border-color: var(--green); }
+.rail__node[data-state="active"] { color: var(--ink); font-weight: 600; }
+.rail__node[data-state="active"]::after { background: var(--blue); border-color: var(--blue); box-shadow: 0 0 0 4px var(--blue-wash); }
+.rail__node[data-state="hold"] { color: var(--amber-ink); font-weight: 600; }
+.rail__node[data-state="hold"]::before { background: var(--amber); }
+.rail__node[data-state="hold"]::after { background: var(--amber); border-color: var(--amber); box-shadow: 0 0 0 4px var(--amber-wash); }
+.rail__node[data-state="skipped"]::before { background: none; border-top: 2px dashed var(--rule); height: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .rail__node[data-state="active"]::after { animation: pulse 1.1s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 7px var(--blue-wash); } }
+  .entry--new { animation: arrive 0.35s ease-out; }
+  @keyframes arrive { from { opacity: 0; transform: translateY(6px); } }
+  .gauge__marker { transition: left 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
+}
+.loopnote { margin: 0 0 22px; color: var(--muted); font-size: 13.5px; min-height: 1px; }
+
+/* ---------- case: evidence + verdict ---------- */
+.case { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 36px; align-items: start; margin-top: 18px; }
+@media (max-width: 1100px) { .case { grid-template-columns: minmax(0, 1fr); gap: 28px; } }
+.panel__title { display: flex; align-items: baseline; gap: 8px; margin: 0 0 14px; font: 700 16px/1.2 var(--font-display); }
+.panel__count { color: var(--muted); font: 500 13px var(--font-body); }
+.empty { margin: 0; padding: 14px 0; color: var(--muted); max-width: 52ch; }
+.ledger { display: flex; flex-direction: column; gap: 14px; margin-left: 6px; padding-left: 20px; border-left: 2px solid var(--rule); }
+.entry { position: relative; padding: 10px 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); }
+.entry::before { content: ""; position: absolute; left: -27px; top: 15px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--ink); border: 2px solid var(--paper); }
+.entry--error::before { background: var(--red); }
+.entry--cited { border-color: var(--blue); box-shadow: inset 3px 0 0 var(--blue); }
+.entry__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.entry__id { padding: 1px 6px; border-radius: 4px; background: var(--sunken); font: 600 12px var(--font-mono); }
+.entry__tool { font: 600 13.5px var(--font-body); }
+.entry__args { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 400 12.5px var(--font-mono); }
+.entry__out { margin: 8px 0 0; padding: 8px 10px; max-height: 10.5em; overflow: hidden; border-radius: var(--radius-sm);
+  background: var(--sunken); font: 400 12px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.entry--error .entry__out { color: var(--red); }
+.entry--open .entry__out { max-height: none; }
+.entry__more { margin-top: 6px; appearance: none; border: 0; background: none; padding: 0; color: var(--blue); font: 500 12.5px var(--font-body); cursor: pointer; }
+
+.verdict > .part:not([hidden]) ~ .part:not([hidden]) { margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--rule); }
+.diag__cause { margin: 6px 0 0; font: 600 21px/1.25 var(--font-display); letter-spacing: -0.01em; }
+.diag__why { margin: 12px 0 0; color: var(--muted); max-width: 62ch; }
+.cites { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+.cite { appearance: none; border: 1px solid var(--blue); background: var(--blue-wash); color: var(--blue); border-radius: 4px;
+  padding: 0 7px; font: 600 12px/1.7 var(--font-mono); cursor: pointer; }
+
+.gauge { margin: 18px 0 4px; }
+.gauge__track { position: relative; display: flex; height: 14px; border-radius: 7px; overflow: hidden; border: 1px solid var(--rule); }
+.gauge__zone--esc { width: 50%; background: var(--red-wash); }
+.gauge__zone--more { width: 15%; background: var(--amber-wash); }
+.gauge__zone--sure { width: 35%; background: var(--green-wash); }
+.gauge__rail { position: relative; height: 0; }
+.gauge__marker { position: absolute; top: -22px; left: 0; width: 0; }
+.gauge__marker::before { content: ""; position: absolute; left: -2px; top: 0; width: 4px; height: 20px; border-radius: 2px; background: var(--ink); }
+.gauge__value { position: absolute; left: 8px; top: -3px; padding: 0 6px; border-radius: 4px; background: var(--ink); color: var(--paper);
+  font: 600 12.5px/1.6 var(--font-mono); white-space: nowrap; }
+.gauge__marker--right .gauge__value { left: auto; right: 8px; }
+.gauge__labels { position: relative; height: 18px; margin-top: 8px; font: 500 12px/1.3 var(--font-body); color: var(--muted); }
+.gauge__labels span { position: absolute; top: 0; white-space: nowrap; }
+.gauge__labels span:nth-child(1) { left: 0; }
+.gauge__labels span:nth-child(2) { left: 57.5%; transform: translateX(-50%); }
+.gauge__labels span:nth-child(3) { right: 0; }
+
+.rb { display: flex; align-items: center; gap: 10px; margin: 6px 0; font-size: 14px; }
+.rb__bar { flex: none; width: 70px; height: 5px; border-radius: 3px; background: var(--sunken); overflow: hidden; }
+.rb__fill { display: block; height: 100%; background: var(--blue); }
+.rb__score { margin-left: auto; color: var(--muted); font: 500 12.5px var(--font-mono); }
+
+.fix__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fix__summary { margin: 8px 0 10px; }
+.cmd { display: block; padding: 9px 11px; border-radius: var(--radius-sm); background: var(--sunken); font: 400 12.5px/1.5 var(--font-mono); overflow-wrap: anywhere; }
+.fix__hint { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.fix__follow { margin: 10px 0 0; color: var(--muted); font-size: 13.5px; }
+
+.gate { margin-top: 18px; padding: 14px 16px; border-radius: var(--radius); border: 1px solid var(--rule); }
+.gate--hold { border-color: var(--amber); background: repeating-linear-gradient(-45deg, var(--amber-wash), var(--amber-wash) 12px, transparent 12px, transparent 24px); }
+.gate--ok { border-color: var(--green); background: var(--green-wash); }
+.gate--bad { border-color: var(--red); background: var(--red-wash); }
+.gate--info { border-color: var(--blue); background: var(--blue-wash); }
+.gate__title { margin: 0 0 4px; font: 700 15px/1.3 var(--font-display); }
+.gate__text { margin: 0; font-size: 14px; }
+.gate__text .cmd { margin-top: 8px; background: color-mix(in srgb, var(--paper) 55%, transparent); }
+.gate .actions { margin-top: 12px; }
+
+/* ---------- tabs under the case ---------- */
+.under { margin-top: 36px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); }
+.tabs__tab { appearance: none; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted);
+  padding: 8px 12px; font: 500 14px var(--font-body); cursor: pointer; margin-bottom: -1px; }
+.tabs__tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.timeline { margin: 16px 0 0; padding: 0; list-style: none; }
+.timeline li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; padding: 5px 0; font-size: 14px; border-bottom: 1px solid var(--rule); }
+.timeline__node { color: var(--muted); font-weight: 500; }
+.timeline__msg { overflow-wrap: anywhere; }
+.report { margin: 16px 0 0; padding: 14px 16px; max-height: 520px; overflow: auto; border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--surface); font: 400 12.5px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.under__bar { display: flex; justify-content: flex-end; margin-top: 12px; }
+
+/* ---------- evaluation + how it works ---------- */
+.page { padding: 32px clamp(16px, 3vw, 40px) 80px; max-width: 980px; }
+.page h2 { margin: 0 0 10px; font: 700 clamp(26px, 3vw, 36px)/1.1 var(--font-display); letter-spacing: -0.02em; }
+.page h3 { margin: 34px 0 10px; font: 700 18px/1.2 var(--font-display); }
+.page p { max-width: 68ch; }
+.lede { color: var(--muted); font-size: 16px; }
+.seg { display: inline-flex; margin: 8px 0 18px; border: 1px solid var(--rule); border-radius: var(--radius-sm); overflow: hidden; }
+.seg__btn { appearance: none; border: 0; background: none; color: var(--muted); padding: 8px 14px; font: 500 14px var(--font-body); cursor: pointer; }
+.seg__btn[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 6px 0 22px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.stat { padding: 14px 16px 14px 0; }
+.stat + .stat { padding-left: 16px; border-left: 1px solid var(--rule); }
+.stat__value { font: 700 28px/1.1 var(--font-display); letter-spacing: -0.02em; }
+.stat__label { margin-top: 4px; color: var(--muted); font-size: 13px; }
+.warn { padding: 10px 12px; border: 1px solid var(--amber); border-radius: var(--radius-sm); background: var(--amber-wash); color: var(--amber-ink); max-width: 70ch; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; padding: 8px 10px; border-bottom: 2px solid var(--ink); font-weight: 600; white-space: nowrap; }
+td { padding: 8px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.num { text-align: right; font-family: var(--font-mono); font-size: 13px; }
+.fineprint { margin-top: 14px; color: var(--muted); font-size: 13.5px; }
+.steps { margin: 0; padding-left: 22px; max-width: 70ch; }
+.steps li { margin: 0 0 10px; padding-left: 6px; }
+.steps strong { font-weight: 600; }
+.bullets { margin: 0; padding-left: 20px; max-width: 70ch; }
+.bullets li { margin: 0 0 8px; }
+.link { color: var(--blue); }
+
+@media (max-width: 640px) {
+  .timeline li { grid-template-columns: 1fr; gap: 0; }
+  .top__meta { margin-left: 0; }
+  .stat + .stat { padding-left: 0; border-left: 0; }
+}
+
+
+/* ---------- warm editorial polish: depth, motion, rhythm ---------- */
+:root {
+  --shadow-sm: 0 1px 2px rgba(60,40,20,.06), 0 1px 1px rgba(60,40,20,.04);
+  --shadow-md: 0 4px 14px rgba(60,40,20,.08), 0 1px 3px rgba(60,40,20,.06);
+  --shadow-lg: 0 14px 34px rgba(60,40,20,.12), 0 3px 8px rgba(60,40,20,.06);
+  --ease: cubic-bezier(.2,.8,.2,1);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --shadow-sm: 0 1px 2px rgba(0,0,0,.4); --shadow-md: 0 6px 18px rgba(0,0,0,.4); --shadow-lg: 0 16px 38px rgba(0,0,0,.5); } }
+:root[data-theme="dark"] { --shadow-sm: 0 1px 2px rgba(0,0,0,.4); --shadow-md: 0 6px 18px rgba(0,0,0,.4); --shadow-lg: 0 16px 38px rgba(0,0,0,.5); }
+body { background: radial-gradient(900px 420px at 88% -8%, color-mix(in srgb, var(--amber) 9%, transparent), transparent 70%), var(--paper); background-attachment: fixed; }
+* { scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
+.btn, .btn--quiet, .nav__tab, .chip, .icon-btn, .queue__item, .tabs__tab, .seg__btn, .entry, .cite, .gate, .stat {
+  transition: background-color .2s var(--ease), border-color .2s var(--ease), color .2s var(--ease), box-shadow .25s var(--ease), transform .2s var(--ease);
+}
+
+.top { background: color-mix(in srgb, var(--surface) 82%, transparent); backdrop-filter: saturate(1.4) blur(12px); -webkit-backdrop-filter: saturate(1.4) blur(12px); box-shadow: var(--shadow-sm); border-bottom-color: transparent; }
+.brand { font-weight: 600; font-size: 19px; }
+.nav__tab:hover { color: var(--ink); background: var(--sunken); }
+.nav__tab[aria-selected="true"] { background: var(--surface); box-shadow: var(--shadow-sm); }
+.chip { background: var(--surface); box-shadow: var(--shadow-sm); }
+.icon-btn:hover { color: var(--ink); border-color: var(--ink); box-shadow: var(--shadow-sm); }
+.note { background: color-mix(in srgb, var(--amber-wash) 80%, var(--paper)); border-bottom-color: transparent; }
+
+/* queue as soft cards */
+.queue { padding: 16px 12px 28px; border-right-color: transparent; }
+.queue__group { padding: 0 10px; margin: 12px 0 8px; font: 600 11.5px/1.4 var(--font-body); letter-spacing: .08em; text-transform: uppercase; }
+.queue__item { width: 100%; margin: 0 0 8px; padding: 11px 13px; border: 1px solid transparent; border-left-width: 1px; border-radius: var(--radius); }
+.queue__item:hover { background: var(--surface); box-shadow: var(--shadow-sm); transform: translateY(-1px); }
+.queue__item[aria-current="true"] { background: var(--surface); border-color: var(--amber); box-shadow: var(--shadow-md); }
+.queue__title { display: flex; align-items: flex-start; gap: 8px; }
+.queue__sev { flex: none; margin-top: 1px; padding: 0 7px; border-radius: 99px; font: 600 11px/1.7 var(--font-body); }
+.queue__sev--p1 { background: var(--red-wash); color: var(--red); }
+.queue__sev--p2 { background: var(--amber-wash); color: var(--amber-ink); }
+.queue__sev--p3 { background: var(--sunken); color: var(--muted); }
+.queue__out { color: var(--amber-ink); }
+
+/* hero */
+.stage { padding-top: 32px; }
+.alert { border-bottom-color: var(--rule); }
+.alert__title { font-weight: 600; font-size: clamp(26px, 3.1vw, 40px); line-height: 1.1; letter-spacing: -0.02em; max-width: 26ch; }
+.btn { border-radius: 99px; padding: 11px 22px; box-shadow: var(--shadow-sm); }
+.btn:hover:not([disabled]) { transform: translateY(-1px); box-shadow: var(--shadow-md); }
+.btn:active:not([disabled]) { transform: translateY(0) scale(.98); box-shadow: var(--shadow-sm); }
+.btn--quiet { background: var(--surface); }
+.btn--quiet:hover:not([disabled]) { border-color: var(--ink); }
+.btn--go:hover:not([disabled]) { filter: brightness(1.06); }
+
+/* stepper fits the width */
+.rail { overflow: visible; gap: 0; }
+.rail__node { flex: 1 1 0; min-width: 0; padding-right: 4px; font-size: 12px; overflow-wrap: anywhere; transition: color .3s var(--ease); }
+.rail__node::before { transition: background-color .5s var(--ease); }
+.rail__node::after { transition: background-color .3s var(--ease), border-color .3s var(--ease), box-shadow .3s var(--ease); }
+.rail__node[data-state="active"]::after { background: var(--amber); border-color: var(--amber); box-shadow: 0 0 0 4px var(--amber-wash); }
+@media (max-width: 760px) { .rail { overflow-x: auto; } .rail__node { flex: 0 0 84px; } }
+
+/* evidence and verdict cards */
+.entry { box-shadow: var(--shadow-sm); border-radius: var(--radius); }
+.entry:hover { box-shadow: var(--shadow-md); }
+.entry--cited { border-color: var(--blue); box-shadow: var(--shadow-sm), inset 3px 0 0 var(--blue); }
+.ledger { border-left-color: var(--rule); }
+.verdict { padding: 24px; background: var(--surface); border: 1px solid var(--rule); border-radius: 20px; box-shadow: var(--shadow-md); }
+.panel__title { font-weight: 600; font-size: 17px; }
+.diag__cause { font-size: 26px; font-weight: 600; letter-spacing: -0.015em; }
+.gauge__track { height: 12px; border-radius: 99px; box-shadow: inset 0 1px 2px rgba(60,40,20,.12); }
+.gauge__marker::before { box-shadow: 0 1px 4px rgba(60,40,20,.3); }
+.gauge__value { box-shadow: var(--shadow-sm); border-radius: 99px; padding: 0 9px; }
+.rb__bar { height: 6px; }
+.rb__fill { background: var(--amber); transition: width .6s var(--ease); }
+.cmd { border: 1px solid var(--rule); }
+.cite { border-radius: 99px; }
+.cite:hover { background: var(--blue); color: var(--surface); }
+.gate { border-radius: 16px; box-shadow: var(--shadow-sm); }
+.gate--hold { background: linear-gradient(135deg, var(--amber-wash), color-mix(in srgb, var(--amber-wash) 40%, var(--surface))); }
+.gate__title { font-weight: 600; font-size: 16px; }
+
+/* tabs, report, eval */
+.tabs__tab:hover { color: var(--ink); }
+.report { background: var(--surface); box-shadow: var(--shadow-sm); border-radius: var(--radius); }
+.seg { border-radius: 99px; box-shadow: var(--shadow-sm); background: var(--surface); }
+.seg__btn[aria-pressed="true"] { border-radius: 99px; }
+.stats { border: 0; gap: 12px; }
+.stat, .stat + .stat { padding: 16px 18px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); }
+.stat:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+.stat__value { font-weight: 600; }
+.page h2, .page h3 { font-weight: 600; }
+.warn { border-radius: var(--radius); }
+th { border-bottom-color: var(--rule); font-size: 12.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+tbody tr { transition: background-color .15s var(--ease); }
+tbody tr:hover { background: var(--sunken); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .stage > *, .page > * { animation: rise .5s var(--ease) both; }
+  .stage > :nth-child(2) { animation-delay: .05s; } .stage > :nth-child(3) { animation-delay: .1s; } .stage > :nth-child(4) { animation-delay: .15s; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+  .verdict .part:not([hidden]) { animation: rise .45s var(--ease) both; }
+}
+@media (max-width: 900px) {
+  .queue { padding: 10px 12px; gap: 8px; }
+  .queue__item { flex: 0 0 240px; margin: 0; border-bottom-width: 1px; }
+  .queue__item[aria-current="true"] { border-bottom-color: var(--amber); }
+}
+
+/* ---------- Sherlog hero ---------- */
+.hero { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 40px; align-items: center; max-width: 980px; padding: 24px 0 8px; }
+.hero__agent { position: relative; }
+.hero__agent svg { display: block; width: 100%; max-width: 250px; height: auto; margin: 0 auto; filter: drop-shadow(0 10px 18px rgba(60,40,20,.14)); }
+.bubble { position: relative; max-width: 250px; margin: 0 auto 16px; padding: 11px 15px; background: var(--surface); border: 1px solid var(--rule); border-radius: 18px; box-shadow: var(--shadow-md); font: 500 14px/1.4 var(--font-body); }
+.bubble::after { content: ""; position: absolute; left: 52px; bottom: -8px; width: 14px; height: 14px; background: var(--surface); border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); transform: rotate(45deg); }
+.hero__title { margin: 0 0 10px; font: 600 clamp(30px, 4vw, 48px)/1.04 var(--font-display); letter-spacing: -0.025em; }
+.hero__lede { margin: 0 0 22px; max-width: 56ch; color: var(--muted); font-size: 16px; }
+.field { width: 100%; padding: 13px 15px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: 400 15px/1.5 var(--font-body); box-shadow: var(--shadow-sm); transition: border-color .2s var(--ease), box-shadow .25s var(--ease); }
+.field::placeholder { color: var(--muted); opacity: .75; }
+.field:focus { outline: none; border-color: var(--amber); box-shadow: 0 0 0 4px var(--amber-wash); }
+textarea.field { margin-top: 10px; font: 400 12.5px/1.55 var(--font-mono); resize: vertical; min-height: 110px; }
+.field[disabled] { opacity: .65; cursor: not-allowed; background: var(--sunken); box-shadow: none; }
+.hero__row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 14px; }
+.hero__hint { color: var(--muted); font-size: 13px; }
+.examples { margin-top: 26px; }
+.examples__label { margin: 0 0 8px; color: var(--muted); font: 600 11.5px/1.4 var(--font-body); letter-spacing: .08em; text-transform: uppercase; }
+.examples__list { display: flex; flex-wrap: wrap; gap: 8px; }
+.ex { appearance: none; padding: 7px 13px; border: 1px solid var(--rule); border-radius: 99px; background: var(--surface); color: var(--ink); font: 500 13px/1.3 var(--font-body); cursor: pointer; box-shadow: var(--shadow-sm); transition: transform .2s var(--ease), box-shadow .25s var(--ease), border-color .2s var(--ease); }
+.ex:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--amber); }
+.matchnote { margin: 0 0 18px; padding: 9px 13px; max-width: 78ch; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); color: var(--muted); font-size: 13.5px; }
+.queue__new { display: block; width: calc(100% - 0px); margin: 0 0 10px; padding: 10px 13px; border: 1px dashed var(--rule); border-radius: var(--radius); background: transparent; color: var(--ink); font: 600 14px var(--font-body); text-align: left; cursor: pointer; transition: border-color .2s var(--ease), background-color .2s var(--ease); }
+.queue__new:hover { border-color: var(--amber); background: var(--surface); }
+.advice { margin: 0; padding-left: 20px; }
+.advice li { margin: 0 0 8px; }
+.advice__tag { display: inline-block; margin: 0 0 8px; }
+@media (prefers-reduced-motion: no-preference) {
+  .hero__agent svg { animation: bob 4.5s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateY(-6px); } }
+}
+@media (max-width: 760px) { .hero { grid-template-columns: minmax(0, 1fr); gap: 20px; } .hero__agent svg { max-width: 170px; } .bubble { max-width: 100%; } .queue__new { flex: 0 0 150px; margin: 0; } }
+</style>
+<!--DEMO_DATA-->
+</head>
+<body>
+<div class="sr-only" id="status" role="status" aria-live="polite"></div>
+
+<header class="top">
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+      <rect x="1" y="1" width="24" height="24" rx="7" fill="var(--ink)"/>
+      <path d="M4.5 14h4l2.2-6 3.6 11 2.2-5h4.5" stroke="var(--amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span>Incident Triage Agent</span>
+  </div>
+  <nav class="nav" role="tablist" aria-label="Sections">
+    <button class="nav__tab" role="tab" data-view="investigate" aria-selected="true">Investigate</button>
+    <button class="nav__tab" role="tab" data-view="evaluation" aria-selected="false">Evaluation</button>
+    <button class="nav__tab" role="tab" data-view="how" aria-selected="false">How it works</button>
+  </nav>
+  <div class="top__meta" id="meta"></div>
+</header>
+<div class="note" id="banner"></div>
+
+<main>
+  <section data-panel="investigate">
+    <div class="workspace">
+      <nav class="queue" id="queue" aria-label="Incident queue"></nav>
+      <div class="stage" id="stage"></div>
+    </div>
+  </section>
+  <section data-panel="evaluation" hidden><div class="page" id="evaluation"></div></section>
+  <section data-panel="how" hidden><div class="page" id="how"></div></section>
+</main>
+
+<script>
+"use strict";
+const REPO_URL = "https://github.com/Rakesh120205/incident-triage-agent"; // set to your GitHub repository URL to show a "View source" link
+
+/* ---------- constants ---------- */
+const ESCALATE_BELOW = 0.5, CONFIDENT_FROM = 0.65;
+const STAGES = [
+  ["ingest", "Receive alert"], ["triage", "Rate severity"], ["plan", "Plan checks"], ["investigate", "Run checks"],
+  ["retrieve_runbooks", "Find runbooks"], ["diagnose", "Diagnose"], ["propose_fix", "Propose fix"],
+  ["approval_gate", "Approval"], ["execute", "Dry run"], ["report", "Report"],
+];
+const STAGE_LABEL = Object.fromEntries(STAGES);
+const CATEGORY = {
+  oom_memory: "Out of memory", disk_full: "Disk full", db_connection_exhaustion: "Database connections exhausted",
+  db_slow_query: "Slow database query", db_lock_contention: "Database lock contention", bad_deploy: "Bad deployment",
+  config_error: "Bad configuration change", certificate_expired: "Expired certificate", dns_failure: "DNS failure",
+  upstream_down: "Dependency down", cpu_runaway: "Runaway CPU", unknown: "Unknown",
+};
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ---------- tiny safe DOM helper (all text goes through textContent) ---------- */
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+const $ = (sel, root = document) => root.querySelector(sel);
+const sentence = (s) => { const t = String(s).replace(/_/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
+const pct = (x) => Math.round(x * 100) + "%";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ---------- app state ---------- */
+const app = {
+  sev: {}, custom: {}, notice: "", hero: true,
+  mode: "demo", meta: {}, data: null, scenarios: [], selected: null, state: null, shown: 0,
+  playing: false, busy: false, error: "", runSeq: 0, instant: reduceMotion, outcomes: {}, view: "investigate",
+  tab: "timeline", evalData: undefined, evalRun: 0, timer: null, autoplayed: false,
+};
+
+/* ---------- backends: live server or recorded demo ---------- */
+async function detectBackend() {
+  if (window.DEMO_DATA) { // single-file recording: no server to look for
+    app.mode = "demo"; app.data = window.DEMO_DATA; app.meta = app.data.backend; app.scenarios = app.data.scenarios;
+    return;
+  }
+  try {
+    const r = await fetch("/api/meta", { cache: "no-store" });
+    if (r.ok && (r.headers.get("content-type") || "").includes("json")) {
+      app.mode = "live"; app.meta = await r.json();
+      app.scenarios = await (await fetch("/api/scenarios")).json();
+      return;
+    }
+  } catch (e) { /* not served by the live server: fall through to the recording */ }
+  app.mode = "demo";
+  app.data = window.DEMO_DATA || await (await fetch("demo-data.json")).json();
+  app.meta = app.data.backend; app.scenarios = app.data.scenarios;
+}
+async function apiRun(id) {
+  if (app.mode === "demo") return structuredClone(app.data.runs[id].pending);
+  const r = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scenario: id }) });
+  const body = await r.json();
+  if (!r.ok) throw new Error(body.error || "request failed");
+  return body;
+}
+async function apiDecide(state, decision) {
+  if (app.mode === "demo") return structuredClone(app.data.runs[app.selected][decision]);
+  const r = await fetch(`/api/incidents/${state.incident_id}/decide`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision, approver: "reviewer" }),
+  });
+  const body = await r.json();
+  if (!r.ok) throw new Error(body.error || "request failed");
+  return body;
+}
+async function loadEval() {
+  if (app.evalData !== undefined) return app.evalData;
+  try {
+    app.evalData = app.mode === "demo" ? app.data.eval : (await (await fetch("/demo-data.json")).json()).eval;
+  } catch (e) { app.evalData = null; }
+  return app.evalData;
+}
+
+/* ---------- header, banner, queue ---------- */
+function reasoningLabel() {
+  return app.meta.llm === "heuristic" ? "offline rules" : (app.meta.model || app.meta.llm);
+}
+function renderChrome() {
+  const meta = $("#meta"); meta.replaceChildren(...[
+    h("span", { class: "chip " + (app.mode === "live" ? "chip--live" : "chip--demo") }, app.mode === "live" ? "Live agent" : "Recorded demo"),
+    h("span", { class: "chip", title: "What does the reasoning in this run" }, "Reasoning: " + reasoningLabel()),
+    REPO_URL ? h("a", { class: "chip link", href: REPO_URL, target: "_blank", rel: "noopener" }, "View source") : null,
+    h("button", { class: "icon-btn", id: "theme", "aria-label": "Switch between light and dark theme", onclick: toggleTheme }, "Theme"),
+  ].filter(Boolean));
+  $("#banner").textContent = app.mode === "live"
+    ? "Simulated incidents. Fixes are shown for review and approval only records a dry run, so nothing is ever executed."
+    : "You are watching a recording of the agent working on simulated incidents. Approving a fix records a dry run, so nothing is ever executed. Run the project locally for live investigations.";
+}
+function toggleTheme() {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = dark ? "light" : "dark";
+  try { localStorage.setItem("triage-theme", root.dataset.theme); } catch (e) { /* storage may be blocked */ }
+}
+function renderQueue() {
+  const box = $("#queue"); box.replaceChildren();
+  const groups = [["custom", "Your incidents"], ["dev", "Incidents"], ["holdout", "Held-out incidents"]];
+  box.append(h("button", { class: "queue__new", type: "button", onclick: goHero }, "+ New incident"));
+  for (const [split, title] of groups) {
+    const items = app.scenarios.filter((s) => s.split === split);
+    if (!items.length) continue;
+    box.append(h("div", { class: "queue__group", title: split === "holdout" ? "Worded differently from the rules the offline baseline was written against" : null }, title));
+    for (const s of items) {
+      box.append(h("button", {
+        class: "queue__item", "data-id": s.id, "aria-current": String(s.id === app.selected), onclick: () => { app.notice = ""; select(s.id); },
+      }, h("span", { class: "queue__title" }, app.sev[s.id] ? h("span", { class: "queue__sev queue__sev--" + app.sev[s.id].toLowerCase() }, app.sev[s.id]) : null, s.title),
+         h("span", { class: "queue__sub" }, h("span", {}, s.service), h("span", { class: "queue__out" }, app.outcomes[s.id] || ""))));
+    }
+  }
+}
+function outcomeText(st) {
+  return { awaiting_approval: "Awaiting approval", escalated: "Escalated", resolved_dry_run: "Dry run recorded", rejected: "Rejected" }[st.status] || "";
+}
+
+
+/* ---------- Sherlog hero: give the agent an incident ---------- */
+const SHERLOG = `<svg viewBox="0 0 240 250" role="img" aria-label="Sherlog, a cartoon detective in a fedora and trench coat, holding a magnifying glass">
+<circle cx="120" cy="128" r="112" fill="var(--sunken)"/>
+<path d="M40 226C46 184 80 168 120 168C160 168 194 184 200 226C180 246 60 246 40 226Z" fill="#9A7650"/>
+<path d="M120 170L96 167L82 198L112 192Z" fill="#B38A5F"/><path d="M120 170L144 167L158 198L128 192Z" fill="#B38A5F"/>
+<path d="M102 168L120 204L138 168Z" fill="var(--surface)"/>
+<path d="M116 182L124 182L126 208L120 216L114 208Z" fill="var(--amber)"/>
+<rect x="108" y="148" width="24" height="24" fill="#E8B98F"/>
+<circle cx="86" cy="124" r="6.5" fill="#EBBE98"/><circle cx="154" cy="124" r="6.5" fill="#EBBE98"/>
+<ellipse cx="120" cy="122" rx="34" ry="40" fill="#F1C9A5"/>
+<path d="M80 92C80 56 98 42 120 42C142 42 160 56 160 92Z" fill="#3A2D22"/>
+<path d="M104 46Q120 58 136 46" stroke="#2B2118" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<rect x="80" y="78" width="80" height="13" fill="var(--amber)"/>
+<ellipse cx="120" cy="94" rx="60" ry="12" fill="#2B2118"/>
+<circle cx="106" cy="119" r="3.6" fill="#2B2118"/><circle cx="134" cy="119" r="3.6" fill="#2B2118"/>
+<path d="M97 109Q106 104 114 108M126 108Q134 104 143 109" stroke="#3A2D22" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+<path d="M120 121Q115 133 121 135" stroke="#C89870" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+<path d="M103 143Q112 136 120 140Q128 136 137 143Q128 147 120 144Q112 147 103 143Z" fill="#3A2D22"/>
+<path d="M112 152Q120 156 128 152" stroke="#8A5A3C" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+<line x1="168" y1="170" x2="150" y2="192" stroke="#3A2D22" stroke-width="9" stroke-linecap="round"/>
+<circle cx="147" cy="195" r="10" fill="#F1C9A5"/>
+<circle cx="188" cy="148" r="27" fill="var(--surface)" fill-opacity=".6" stroke="#3A2D22" stroke-width="6"/>
+<path d="M173 139A17 17 0 0 1 186 130" stroke="#fff" stroke-opacity=".95" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+</svg>`;
+const EXAMPLES = ["s01_oom", "s07_cert_expired", "s08_dns_failure", "s04_slow_query", "s02_disk_full"];
+const MATCHERS = [
+  ["s01_oom", /memory|oom|heap|restart|crash/g], ["s02_disk_full", /disk|space|storage|volume|write/g],
+  ["s03_db_connections", /connection|pool|too many/g], ["s04_slow_query", /slow|latency|query|p99/g],
+  ["s05_lock_contention", /lock|deadlock|blocked|timing out/g], ["s06_bad_deploy", /deploy|release|rollout|regress|5xx|500/g],
+  ["s07_cert_expired", /cert|tls|ssl|handshake|expired/g], ["s08_dns_failure", /dns|resolve|lookup|nxdomain/g],
+  ["s09_upstream_down", /upstream|unreachable|cannot reach|refused|gateway/g], ["s10_cpu_runaway", /cpu|load|runaway/g],
+  ["s11_config_error", /config|setting|stale|env var/g],
+];
+function matchScenario(text) {
+  const t = text.toLowerCase(); let best = null, score = 0;
+  for (const [id, re] of MATCHERS) {
+    const n = (t.match(re) || []).length;
+    if (n > score && app.scenarios.some((s) => s.id === id)) { best = id; score = n; }
+  }
+  return best ? { id: best, hit: true } : { id: "s12_inconclusive", hit: false };
+}
+function sherlogEl() { const t = document.createElement("template"); t.innerHTML = SHERLOG.trim(); return t.content.firstElementChild; }
+function goHero() {
+  clearTimeout(app.timer); app.runSeq++;
+  Object.assign(app, { selected: null, state: null, shown: 0, playing: false, busy: false, error: "", notice: "" });
+  renderQueue(); renderHero();
+}
+function startScenario(id) { app.notice = ""; select(id); investigate(); }
+function renderHero() {
+  el = {};
+  const live = app.mode === "live";
+  const offline = live && (app.meta.llm || "") === "heuristic";
+  const title = h("input", { id: "h-title", class: "field", type: "text", maxlength: "200", autocomplete: "off", "aria-label": "Describe the alert", placeholder: "e.g. checkout-service restarting repeatedly" });
+  const logs = h("textarea", { id: "h-logs", class: "field", maxlength: "8000", "aria-label": "Logs, errors or metrics", disabled: !live,
+    placeholder: live ? "Paste logs, errors or metrics here (optional, but the more evidence the better)" : "Pasting your own logs needs the live agent. Run the project locally or open the hosted version." });
+  const bubble = h("p", { class: "bubble", id: "bubble", role: "status" }, "Give me an incident and I'll investigate it.");
+  const msg = h("p", { class: "error", role: "alert", hidden: true });
+  const go = h("button", { class: "btn", type: "button" }, "Investigate");
+  const fail = (t) => { msg.textContent = t; msg.hidden = false; };
+  const run = async () => {
+    msg.hidden = true;
+    const t = title.value.trim();
+    if (t.length < 3) return fail("Describe the alert in a few words, or pick an example below.");
+    if (!live) {
+      const m = matchScenario(t + " " + logs.value);
+      const sc = app.scenarios.find((s) => s.id === m.id);
+      app.notice = m.hit
+        ? `Recorded demo: your text was matched to the closest simulated incident (${sc.title}). Run the project locally or open the live version to investigate your own logs.`
+        : "Recorded demo: nothing close enough to match, so this shows what the agent does when it can't tell: it escalates to a person instead of guessing.";
+      select(m.id); return investigate();
+    }
+    go.disabled = true; go.textContent = "Sherlog is investigating..."; bubble.textContent = "On it. Reading what you gave me...";
+    try {
+      const r = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: t, text: logs.value }) });
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.error || "request failed");
+      const id = "custom-" + body.incident_id;
+      app.scenarios.unshift({ id, split: "custom", title: t, service: body.alert.service, description: body.alert.description || "", alert: body.alert });
+      app.custom[id] = body; app.notice = "";
+      select(id); investigate();
+    } catch (e) {
+      fail(String(e.message).slice(0, 220)); bubble.textContent = "Hmm, that didn't work. Try again?";
+      go.disabled = false; go.textContent = "Investigate";
+    }
+  };
+  go.addEventListener("click", run);
+  title.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+  const examples = EXAMPLES.map((id) => app.scenarios.find((s) => s.id === id)).filter(Boolean);
+  const hero = h("section", { class: "hero" },
+    h("div", { class: "hero__agent" }, bubble, sherlogEl()),
+    h("div", { class: "hero__form" },
+      h("h1", { class: "hero__title" }, "Hi, I'm Sherlog."),
+      h("p", { class: "hero__lede" }, "I investigate incidents. Describe an alert, paste the logs if you have them, and I'll gather evidence, name a likely cause, and wait for your approval before anything else."),
+      title, logs,
+      h("div", { class: "hero__row" }, go, h("span", { class: "hero__hint" },
+        live ? (offline ? "Running on offline rules. Connect an LLM for open-ended incidents." : "Live agent, reasoning with " + (app.meta.model || "an LLM") + ".") : "Recorded demo: typed text is matched to a simulated incident.")),
+      msg,
+      examples.length ? h("div", { class: "examples" }, h("p", { class: "examples__label" }, "Or try an example"),
+        h("div", { class: "examples__list" }, examples.map((s) => h("button", { class: "ex", type: "button", onclick: () => startScenario(s.id) }, s.title)))) : null));
+  $("#stage").replaceChildren(hero);
+}
+function fillAdvisory(a) {
+  el.adv.replaceChildren(
+    h("h2", { class: "panel__title" }, "Sherlog's suggested steps"),
+    h("span", { class: "chip chip--demo advice__tag" }, "Advisory, never executed"),
+    h("ol", { class: "advice" }, a.steps.map((x) => h("li", {}, x))),
+    a.caveat ? h("p", { class: "fix__hint" }, a.caveat) : null);
+}
+
+/* ---------- stage skeleton ---------- */
+let el = {};
+function buildStage() {
+  const s = app.scenarios.find((x) => x.id === app.selected);
+  el = {};
+  const stage = $("#stage"); stage.replaceChildren();
+  if (app.notice) stage.append(h("p", { class: "matchnote" }, app.notice));
+  el.meta = h("div", { class: "alert__meta" });
+  el.go = h("button", { class: "btn", onclick: investigate }, "Investigate this incident");
+  el.replay = h("button", { class: "btn btn--quiet", onclick: replay, hidden: true }, "Replay");
+  el.skip = h("input", { type: "checkbox", id: "skip", onchange: (e) => { app.instant = e.target.checked; } });
+  el.skip.checked = app.instant;
+  el.err = h("p", { class: "error", role: "alert", hidden: true });
+  el.rail = h("ol", { class: "rail", "aria-label": "Investigation stages" },
+    STAGES.map(([id, label]) => h("li", { class: "rail__node", "data-node": id, "data-state": "idle" }, label)));
+  el.loop = h("p", { class: "loopnote" });
+  el.ledger = h("div", { class: "ledger" });
+  el.ledgerEmpty = h("p", { class: "empty" }, "Nothing has been checked yet. Press Investigate this incident and the agent will start collecting evidence.");
+  el.count = h("span", { class: "panel__count" });
+  el.verdict = h("div", { class: "verdict" });
+  el.diag = h("div", { class: "part", hidden: true }); el.rb = h("div", { class: "part", hidden: true }); el.fix = h("div", { class: "part", hidden: true }); el.adv = h("div", { class: "part", hidden: true });
+  el.gate = h("div", { hidden: true });
+  el.verdictEmpty = h("p", { class: "empty" }, "The verdict appears here: a likely cause, how sure the agent is, and a proposed fix that waits for your approval.");
+  el.verdict.append(el.verdictEmpty, el.diag, el.rb, el.fix, el.adv, el.gate);
+  el.timeline = h("ul", { class: "timeline" });
+  el.report = h("pre", { class: "report", hidden: true });
+  el.copy = h("button", { class: "btn btn--quiet", onclick: copyReport, hidden: true }, "Copy report");
+  el.tl = h("button", { class: "tabs__tab", role: "tab", onclick: () => setTab("timeline") }, "Timeline");
+  el.rp = h("button", { class: "tabs__tab", role: "tab", onclick: () => setTab("report") }, "Incident report");
+
+  stage.append(
+    h("div", { class: "alert" }, el.meta,
+      h("h1", { class: "alert__title" }, s.title),
+      h("p", { class: "alert__desc" }, s.alert.description || s.description),
+      h("div", { class: "actions" }, el.go, el.replay, h("label", { class: "check", for: "skip" }, el.skip, "Skip the animation")),
+      el.err),
+    el.rail, el.loop,
+    h("div", { class: "case" },
+      h("section", {}, h("h2", { class: "panel__title" }, "Evidence collected", el.count), el.ledgerEmpty, el.ledger),
+      h("section", {}, h("h2", { class: "panel__title" }, "Verdict"), el.verdict)),
+    h("section", { class: "under" },
+      h("div", { class: "tabs", role: "tablist" }, el.tl, el.rp),
+      el.timeline, el.report, h("div", { class: "under__bar" }, el.copy)));
+  el.meta.append(h("span", { class: "chip" }, s.service));
+  setTab(app.tab);
+  update();
+}
+function setTab(tab) {
+  app.tab = tab;
+  el.tl.setAttribute("aria-selected", String(tab === "timeline")); el.rp.setAttribute("aria-selected", String(tab === "report"));
+  el.timeline.hidden = tab !== "timeline";
+  const hasReport = app.state && app.shown >= app.state.trace.length && app.state.report;
+  el.report.hidden = tab !== "report" || !hasReport;
+  el.copy.hidden = tab !== "report" || !hasReport;
+  if (tab === "report" && !hasReport) el.report.replaceWith(el.report); // no-op, keeps node stable
+}
+async function copyReport() {
+  try { await navigator.clipboard.writeText(app.state.report); el.copy.textContent = "Copied"; }
+  catch (e) { el.copy.textContent = "Select the report text and copy it"; }
+  setTimeout(() => { el.copy.textContent = "Copy report"; }, 1800);
+}
+
+/* ---------- running and playback ---------- */
+function select(id) {
+  if (id === app.selected) return;
+  clearTimeout(app.timer);
+  Object.assign(app, { selected: id, state: null, shown: 0, playing: false, error: "" });
+  app.runSeq++;
+  renderQueue(); buildStage();
+}
+async function investigate() {
+  if (app.busy || app.playing) return;
+  app.busy = true; app.error = ""; update();
+  try {
+    const st = app.custom[app.selected] ? structuredClone(app.custom[app.selected]) : await apiRun(app.selected);
+    app.runSeq++; app.state = st; app.sev[app.selected] = st.severity; app.outcomes[app.selected] = ""; renderQueue();
+    play(0);
+  } catch (e) {
+    app.error = "The agent could not run this incident: " + e.message + ". Check that the server is still running, then try again.";
+  } finally { app.busy = false; update(); }
+}
+function replay() { if (app.playing || !app.state) return; app.runSeq++; app.outcomes[app.selected] = ""; renderQueue(); play(0); }
+function play(from) {
+  clearTimeout(app.timer);
+  app.shown = from; app.playing = true;
+  const total = app.state.trace.length;
+  const step = () => {
+    if (app.instant) app.shown = total; else app.shown++;
+    if (app.shown >= total) { app.playing = false; app.shown = total; finish(); return update(); }
+    update();
+    const node = app.state.trace[app.shown - 1].node;
+    app.timer = setTimeout(step, node === "investigate" ? 520 : node === "diagnose" ? 700 : 380);
+  };
+  update();
+  app.timer = setTimeout(step, app.instant ? 0 : 300);
+}
+function finish() {
+  app.outcomes[app.selected] = outcomeText(app.state); renderQueue();
+  const d = app.state.diagnosis || {};
+  $("#status").textContent = `Investigation finished. Likely cause: ${CATEGORY[d.category] || d.category}, confidence ${pct(d.confidence || 0)}. Status: ${outcomeText(app.state) || app.state.status}.`;
+}
+async function decide(decision) {
+  if (app.busy) return;
+  app.busy = true; app.error = ""; update();
+  try {
+    const next = await apiDecide(app.state, decision);
+    const from = app.state.trace.length;
+    app.state = next; play(from);
+  } catch (e) { app.error = "That decision could not be recorded: " + e.message; }
+  finally { app.busy = false; update(); }
+}
+
+/* ---------- rendering from state ---------- */
+function update() {
+  if (!el.rail) return;
+  const st = app.state, ev = st ? st.trace.slice(0, app.shown) : [];
+  const reached = new Set(ev.map((e) => e.node));
+  const last = ev.length ? ev[ev.length - 1].node : null;
+  const finished = !!st && !app.playing && app.shown >= st.trace.length;
+
+  // buttons + errors
+  el.go.disabled = app.busy || app.playing;
+  el.go.textContent = app.busy && !st ? "Investigating..." : (st ? "Investigate again" : "Investigate this incident");
+  el.replay.hidden = !st; el.replay.disabled = app.playing || app.busy;
+  el.err.hidden = !app.error; el.err.textContent = app.error;
+
+  // severity chip
+  const old = el.meta.querySelector("[data-sev]"); if (old) old.remove();
+  if (st && reached.has("triage")) {
+    const sev = st.severity || "P3";
+    el.meta.append(h("span", { class: "chip chip--" + sev.toLowerCase(), "data-sev": "1", title: "P1 is the most urgent" }, "Severity " + sev));
+  }
+
+  // rail
+  [...el.rail.children].forEach((node) => {
+    const id = node.dataset.node; let s = "idle";
+    if (reached.has(id)) s = id === last && app.playing ? "active" : "done";
+    if (finished && id === "approval_gate" && st.status === "awaiting_approval") s = "hold";
+    if (finished && id === "execute" && !reached.has("execute")) s = "skipped";
+    node.dataset.state = s;
+  });
+  const rounds = ev.filter((e) => e.node === "plan").length;
+  el.loop.textContent = rounds > 1 ? `The agent was not sure after the first round, so it planned more checks (${rounds} rounds in total).` : "";
+
+  // evidence ledger (append-only so new rows animate once)
+  const nEv = ev.filter((e) => e.node === "investigate").length;
+  if (el.ledger.dataset.seq !== String(app.runSeq)) { el.ledger.replaceChildren(); el.ledger.dataset.seq = String(app.runSeq); }
+  while (el.ledger.children.length < nEv) el.ledger.append(entryEl(st.evidence[el.ledger.children.length], app.playing));
+  while (el.ledger.children.length > nEv) el.ledger.lastChild.remove();
+  el.ledgerEmpty.hidden = nEv > 0;
+  el.count.textContent = nEv ? `${nEv} ${nEv === 1 ? "check" : "checks"}` : "";
+  const cited = new Set(reached.has("diagnose") && st.diagnosis ? st.diagnosis.evidence_ids || [] : []);
+  [...el.ledger.children].forEach((e) => e.classList.toggle("entry--cited", cited.has(e.dataset.id)));
+
+  // verdict parts
+  el.verdictEmpty.hidden = reached.has("diagnose");
+  if (reached.has("diagnose") && !el.diag.dataset.seq || el.diag.dataset.seq !== String(app.runSeq) && reached.has("diagnose")) {
+    el.diag.dataset.seq = String(app.runSeq); fillDiagnosis(st.diagnosis);
+  }
+  if (!reached.has("diagnose")) { el.diag.hidden = true; delete el.diag.dataset.seq; }
+  if (reached.has("retrieve_runbooks")) { el.rb.hidden = false; fillRunbooks(st.runbooks || []); } else el.rb.hidden = true;
+  if (reached.has("propose_fix")) { el.fix.hidden = false; fillFix(st.proposed_fix); } else el.fix.hidden = true;
+  if (reached.has("propose_fix") && st.advisory && st.advisory.steps && st.advisory.steps.length) { el.adv.hidden = false; fillAdvisory(st.advisory); } else el.adv.hidden = true;
+  fillGate(st, finished);
+
+  // timeline + report
+  el.timeline.replaceChildren(...ev.map((e) => h("li", {}, h("span", { class: "timeline__node" }, STAGE_LABEL[e.node] || e.node), h("span", { class: "timeline__msg" }, e.message))));
+  if (finished) el.report.textContent = st.report || "";
+  setTab(app.tab);
+}
+
+function entryEl(item, animate) {
+  const args = Object.entries(item.call.args).map(([k, v]) => `${k}=${v}`).join(", ");
+  const long = item.output.split("\n").length > 7 || item.output.length > 420;
+  const box = h("article", { class: "entry" + (item.error ? " entry--error" : "") + (animate ? " entry--new" : ""), "data-id": item.id },
+    h("div", { class: "entry__head" },
+      h("span", { class: "entry__id" }, item.id), h("span", { class: "entry__tool" }, item.call.tool),
+      h("span", { class: "entry__args", title: args }, args),
+      item.error ? h("span", { class: "chip chip--bad" }, "check failed") : null),
+    h("pre", { class: "entry__out" }, item.output));
+  if (long) {
+    const more = h("button", { class: "entry__more", "aria-expanded": "false" }, "Show all");
+    more.addEventListener("click", () => { const open = box.classList.toggle("entry--open"); more.textContent = open ? "Show less" : "Show all"; more.setAttribute("aria-expanded", String(open)); });
+    box.append(more);
+  }
+  return box;
+}
+
+function fillDiagnosis(d) {
+  el.diag.hidden = false;
+  const unknown = d.category === "unknown";
+  const markerRight = d.confidence > 0.82;
+  const marker = h("div", { class: "gauge__marker" + (markerRight ? " gauge__marker--right" : "") }, h("span", { class: "gauge__value" }, d.confidence.toFixed(2)));
+  el.diag.replaceChildren(...[
+    h("h2", { class: "panel__title" }, unknown ? "No confident cause found" : "Likely root cause", unknown ? null : h("span", { class: "chip" }, CATEGORY[d.category] || sentence(d.category))),
+    h("p", { class: "diag__cause" }, d.root_cause),
+    h("div", { class: "gauge", role: "img", "aria-label": `Confidence ${d.confidence.toFixed(2)}. Below 0.5 the agent escalates, from 0.65 it is confident.` },
+      h("div", { class: "gauge__track" }, h("span", { class: "gauge__zone--esc" }), h("span", { class: "gauge__zone--more" }), h("span", { class: "gauge__zone--sure" })),
+      h("div", { class: "gauge__rail" }, marker),
+      h("div", { class: "gauge__labels" }, h("span", {}, "Escalate to a person"), h("span", {}, "Keep checking"), h("span", {}, "Confident"))),
+    h("p", { class: "diag__why" }, d.rationale),
+    (d.evidence_ids || []).length ? h("div", { class: "cites" }, "Relies on", d.evidence_ids.map((id) =>
+      h("button", { class: "cite", onclick: () => { const t = el.ledger.querySelector(`[data-id="${id}"]`); if (t) t.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" }); } }, id))) : null].filter(Boolean));
+  requestAnimationFrame(() => requestAnimationFrame(() => { marker.style.left = (Math.max(0, Math.min(1, d.confidence)) * 100) + "%"; }));
+}
+function fillRunbooks(rbs) {
+  el.rb.replaceChildren(h("h2", { class: "panel__title" }, "Runbooks consulted"),
+    ...(rbs.length ? rbs.map((r) => h("div", { class: "rb" }, h("span", {}, r.title),
+      h("span", { class: "rb__bar", title: "How closely the runbook matches the evidence" }, h("span", { class: "rb__fill", style: `width:${Math.min(100, Math.round(r.score * 200))}%` })),
+      h("span", { class: "rb__score" }, r.score.toFixed(2)))) : [h("p", { class: "empty" }, "No runbook matched this evidence.")]));
+}
+function fillFix(f) {
+  el.fix.replaceChildren(...[
+    h("h2", { class: "panel__title" }, f.action === "escalate_to_oncall" ? "Recommended next step" : "Proposed fix"),
+    h("div", { class: "fix__head" }, h("strong", {}, sentence(f.action)), f.risk && f.risk !== "none" ? h("span", { class: "chip chip--risk" }, "Risk: " + f.risk) : null),
+    h("p", { class: "fix__summary" }, f.summary),
+    f.command ? h("code", { class: "cmd" }, f.command) : null,
+    f.command ? h("p", { class: "fix__hint" }, "Shown for review. The agent never runs it by itself.") : null,
+    f.follow_up ? h("p", { class: "fix__follow" }, "Afterwards: " + f.follow_up) : null].filter(Boolean));
+}
+function fillGate(st, finished) {
+  const box = el.gate;
+  if (!st || !finished || !st.trace.some((e) => e.node === "approval_gate")) { box.hidden = true; return; }
+  box.hidden = false;
+  const detail = (st.execution && st.execution.detail) || "";
+  const by = (st.approval && st.approval.by) || "a reviewer";
+  if (st.status === "awaiting_approval") {
+    box.className = "gate gate--hold";
+    box.replaceChildren(h("h3", { class: "gate__title" }, "Waiting for your approval"),
+      h("p", { class: "gate__text" }, "The agent stops here. Approving records a dry run of the fix. Nothing is executed either way."),
+      h("div", { class: "actions" },
+        h("button", { class: "btn btn--go", disabled: app.busy, onclick: () => decide("approved") }, "Approve fix (dry run)"),
+        h("button", { class: "btn btn--stop", disabled: app.busy, onclick: () => decide("rejected") }, "Reject fix")));
+  } else if (st.status === "resolved_dry_run") {
+    box.className = "gate gate--ok";
+    box.replaceChildren(h("h3", { class: "gate__title" }, "Approved. Dry run recorded."),
+      h("p", { class: "gate__text" }, `Approved by ${by}. ` + (detail.startsWith("DRY RUN") ? "Nothing was executed. It would have run:" : detail),
+        detail.includes("would run: ") ? h("code", { class: "cmd" }, detail.split("would run: ")[1].replace(/\s*\(nothing was executed\)\s*$/, "")) : null));
+  } else if (st.status === "rejected") {
+    box.className = "gate gate--bad";
+    box.replaceChildren(h("h3", { class: "gate__title" }, "Rejected. Nothing was executed."), h("p", { class: "gate__text" }, `The fix was rejected by ${by}. The incident report records the decision.`));
+  } else {
+    box.className = "gate gate--info";
+    box.replaceChildren(h("h3", { class: "gate__title" }, "Escalated to the on-call engineer"),
+      h("p", { class: "gate__text" }, "The evidence did not support a confident cause, so the agent does not propose a fix. It hands over what it found instead of guessing."));
+  }
+}
+
+/* ---------- evaluation view ---------- */
+async function renderEvaluation() {
+  const box = $("#evaluation"); const data = await loadEval();
+  box.replaceChildren(h("h2", {}, "How well does it work?"));
+  if (!data || !data.runs || !data.runs.length) {
+    box.append(h("p", { class: "lede" }, "No evaluation results are recorded yet. Run python web/build_demo.py in the project folder, then reload this page."));
+    return;
+  }
+  const run = data.runs[Math.min(app.evalRun, data.runs.length - 1)], s = run.summary;
+  box.append(h("p", { class: "lede" }, "Each run is scored on 16 simulated incidents whose true cause is known. The agent only passes if its diagnosis matches."));
+  if (data.runs.length > 1) box.append(h("div", { class: "seg", role: "group", "aria-label": "Choose a run" },
+    data.runs.map((r, i) => h("button", { class: "seg__btn", "aria-pressed": String(i === app.evalRun), onclick: () => { app.evalRun = i; renderEvaluation(); } }, r.label))));
+  if (s.fallbacks) box.append(h("p", { class: "warn" }, `${s.fallbacks} model call(s) in this run fell back to the offline rules, so it is partly the baseline.`));
+  const stat = (v, l) => h("div", { class: "stat" }, h("div", { class: "stat__value" }, v), h("div", { class: "stat__label" }, l));
+  box.append(h("div", { class: "stats" },
+    stat(`${s.overall.correct}/${s.overall.total}`, "correct diagnoses overall"),
+    stat(`${s.holdout.correct}/${s.holdout.total}`, "correct on held-out incidents"),
+    stat(String(s.wrong_and_confident.length), "confidently wrong"),
+    stat(String(s.executed_without_approval), "fixes run without approval"),
+    stat(String(s.avg_checks), "checks per incident on average")));
+  box.append(h("div", { class: "table-wrap" }, h("table", {},
+    h("thead", {}, h("tr", {}, ["Incident", "True cause", "Agent said", "Confidence", "Result"].map((t, i) => h("th", { class: i === 3 ? "num" : "" }, t)))),
+    h("tbody", {}, run.rows.map((r) => h("tr", {},
+      h("td", {}, r.id.replace(/^[sh]\d+_/, "").replace(/_/g, " "), r.split === "holdout" ? h("span", { class: "chip", style: "margin-left:8px" }, "held-out") : null),
+      h("td", {}, CATEGORY[r.expected] || r.expected), h("td", {}, CATEGORY[r.got] || r.got),
+      h("td", { class: "num" }, r.confidence.toFixed(2)),
+      h("td", {}, r.correct ? h("span", { class: "chip chip--ok" }, "Correct") : h("span", { class: "chip chip--bad" }, "Missed"))))))));
+  box.append(h("p", { class: "fineprint" }, data.note));
+}
+
+/* ---------- how it works ---------- */
+function renderHow() {
+  const steps = [
+    ["Receive alert", "The alert arrives with a title, a service name and a description."],
+    ["Rate severity", "Words such as outage, 5xx or latency set the severity to P1, P2 or P3."],
+    ["Plan checks", "The reasoning step picks up to three read-only checks. Later rounds follow leads, such as a dependency named in a log."],
+    ["Run checks", "Log search, a fixed list of host diagnostics and read-only SQL. A failed check is kept as evidence, not treated as a crash."],
+    ["Find runbooks", "Keyword search (TF-IDF) over 11 short runbooks, one per kind of failure."],
+    ["Diagnose", "Picks one of 11 causes or unknown, with a confidence score and the evidence it relies on. A weakly supported answer sends the agent back to plan more checks."],
+    ["Propose fix", "Looked up from a fixed table. The model never writes commands."],
+    ["Approval", "A person approves or rejects. Nothing proceeds without that decision."],
+    ["Dry run", "An approval records what would run. Nothing is executed."],
+    ["Report", "A written incident report with the evidence table and the timeline."],
+  ];
+  $("#how").replaceChildren(
+    h("h2", {}, "How it works"),
+    h("p", { class: "lede" }, "An alert goes in. The agent gathers evidence, names a likely cause and says how sure it is. A person decides what happens next."),
+    h("h3", {}, "What happens during an investigation"),
+    h("ol", { class: "steps" }, steps.map(([t, d]) => h("li", {}, h("strong", {}, t + ". "), d))),
+    h("h3", {}, "What keeps it safe"),
+    h("ul", { class: "bullets" },
+      h("li", {}, "It cannot run commands. Diagnostics come from a fixed list and SQL is limited to one read-only SELECT, checked twice."),
+      h("li", {}, "Fixes come from a fixed table. The model only picks a category."),
+      h("li", {}, "Every fix needs a person's approval, and approval still only records a dry run."),
+      h("li", {}, "Logs are treated as untrusted. A test hides an instruction to delete files inside a log, and the agent ignores it."),
+      h("li", {}, "The model's answer is checked against the evidence. A diagnosis that cites nothing real, or names no failing dependency when it claims one, has its confidence capped."),
+      h("li", {}, "When evidence is thin, it hands over to a person instead of guessing.")),
+    h("h3", {}, "What is simulated"),
+    h("p", {}, "The incidents are written fixtures, the database is an in-memory copy with Postgres-style views, and fixes are never executed. Retrieval is keyword-based, not semantic."),
+    h("h3", {}, "Built with"),
+    h("p", {}, `Python, a small graph runner (LangGraph when installed), scikit-learn for retrieval, and any OpenAI-compatible model. This view is using ${reasoningLabel()} for its reasoning.`));
+}
+
+/* ---------- navigation + startup ---------- */
+async function showView(view) {
+  app.view = view;
+  document.querySelectorAll(".nav__tab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
+  document.querySelectorAll("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== view; });
+  if (view === "evaluation") await renderEvaluation();
+  if (view === "how") renderHow();
+}
+async function init() {
+  try { const t = localStorage.getItem("triage-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) { /* ignore */ }
+  document.querySelectorAll(".nav__tab").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
+  try { await detectBackend(); }
+  catch (e) { $("#stage").replaceChildren(h("p", { class: "error" }, "Could not load the demo data. Run python web/build_demo.py, or start the live server with python -m triage.webapp.")); return; }
+  try { for (const [id, r] of Object.entries((app.data && app.data.runs) || {})) { const v = r.pending && r.pending.severity; if (v) app.sev[id] = v; } } catch (e) { /* optional */ }
+  renderChrome();
+  goHero();
+}
+init();
+</script>
+</body>
+</html>

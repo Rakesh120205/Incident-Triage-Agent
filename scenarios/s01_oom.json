@@ -1,0 +1,36 @@
+{
+  "id": "s01_oom",
+  "description": "Java service crash-loops on heap exhaustion. Red herring: a slow upstream call to tax-service.",
+  "alert": {
+    "title": "checkout-service pod restarting repeatedly",
+    "service": "checkout-service",
+    "description": "Kubernetes reports 6 restarts in 20 minutes for checkout-service. Customers see intermittent checkout failures.",
+    "labels": {"env": "prod", "team": "payments"}
+  },
+  "environment": {
+    "logs": {
+      "checkout-service": [
+        "2026-12-02T09:41:07Z INFO  Order 88213 validated",
+        "2026-12-02T09:41:12Z WARN  GC overhead: 94% of time spent in garbage collection",
+        "2026-12-02T09:41:15Z WARN  call to tax-service slow (1840ms), retrying",
+        "2026-12-02T09:41:19Z ERROR java.lang.OutOfMemoryError: Java heap space",
+        "2026-12-02T09:41:19Z ERROR   at com.shop.checkout.CartSnapshotCache.put(CartSnapshotCache.java:112)",
+        "2026-12-02T09:41:20Z INFO  Shutting down due to fatal error",
+        "2026-12-02T09:41:44Z INFO  Starting checkout-service 3.8.2 (heap max 1024m)",
+        "2026-12-02T09:43:02Z WARN  GC overhead: 91% of time spent in garbage collection",
+        "2026-12-02T09:43:30Z ERROR java.lang.OutOfMemoryError: Java heap space"
+      ]
+    },
+    "diagnostics": {
+      "memory_usage": "              total   used   free  shared  buff/cache  available\nMem:           2048   1987     21       0          40         31\nContainer memory: 1987Mi / 2048Mi (97%)  limit=2048Mi\nLast termination: OOMKilled (exit code 137)",
+      "service_status": {
+        "checkout-service": "checkout-service: Running, restarts=6, last state: Terminated (OOMKilled)"
+      }
+    }
+  },
+  "expected": {
+    "category": "oom_memory",
+    "required_tools": ["read_logs", "run_diagnostic:memory_usage"],
+    "runbook_category": "oom_memory"
+  }
+}

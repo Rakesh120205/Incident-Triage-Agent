@@ -1,0 +1,30 @@
+{
+  "id": "s02_disk_full",
+  "description": "A data volume fills up and receipts cannot be written. Red herring: connection pool near capacity.",
+  "alert": {
+    "title": "payment-service failing to write receipts",
+    "service": "payment-service",
+    "description": "Write errors on payment-service host pay-app-03; error rate 38%.",
+    "labels": {"env": "prod", "host": "pay-app-03"}
+  },
+  "environment": {
+    "logs": {
+      "payment-service": [
+        "2026-12-02T11:02:10Z INFO  Processing payment 55102",
+        "2026-12-02T11:02:11Z ERROR failed to write receipt /var/lib/payments/receipts/55102.pdf: [Errno 28] No space left on device",
+        "2026-12-02T11:02:11Z ERROR payment 55102 rolled back",
+        "2026-12-02T11:02:15Z WARN  request latency 2.4s above threshold",
+        "2026-12-02T11:02:30Z WARN  connection pool near capacity (18/20)",
+        "2026-12-02T11:02:31Z ERROR failed to write receipt /var/lib/payments/receipts/55107.pdf: [Errno 28] No space left on device"
+      ]
+    },
+    "diagnostics": {
+      "disk_usage": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda1        50G   22G   26G  46% /\n/dev/sdb1       100G  100G     0 100% /var/lib/payments\ntmpfs           3.9G     0  3.9G   0% /dev/shm"
+    }
+  },
+  "expected": {
+    "category": "disk_full",
+    "required_tools": ["read_logs", "run_diagnostic:disk_usage"],
+    "runbook_category": "disk_full"
+  }
+}

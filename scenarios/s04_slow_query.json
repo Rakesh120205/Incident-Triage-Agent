@@ -1,0 +1,43 @@
+{
+  "id": "s04_slow_query",
+  "description": "An unindexed LIKE query on a 4M-row table. Red herring: database CPU is high (a consequence, not the cause).",
+  "alert": {
+    "title": "search-api p99 latency 9s",
+    "service": "search-api",
+    "description": "p99 latency on search-api rose from 300ms to 9s. Database CPU also elevated.",
+    "labels": {"env": "prod", "team": "discovery"}
+  },
+  "environment": {
+    "logs": {
+      "search-api": [
+        "2026-12-02T15:10:02Z WARN  query took 8421ms: SELECT * FROM products WHERE lower(name) LIKE $1",
+        "2026-12-02T15:10:03Z WARN  request GET /search?q=headphones took 9120ms",
+        "2026-12-02T15:10:11Z ERROR canceling statement due to statement timeout",
+        "2026-12-02T15:10:12Z INFO  cache hit ratio 0.12"
+      ]
+    },
+    "diagnostics": {
+      "cpu_top": "  PID USER     %CPU %MEM COMMAND\n 2201 postgres  71.0 18.2 postgres: search-api products\n  912 app       6.3  4.2 /usr/bin/search-api\nload average: 3.10, 2.80, 2.40"
+    },
+    "db": {
+      "tables": {
+        "db_connections": {
+          "columns": ["application", "state", "count"],
+          "rows": [["search-api", "active", 12], ["search-api", "idle", 8]]
+        },
+        "slow_queries": {
+          "columns": ["query", "calls", "mean_ms", "plan_hint"],
+          "rows": [
+            ["SELECT * FROM products WHERE lower(name) LIKE $1", 18422, 8210, "Seq Scan on products (rows=4200000), no usable index on lower(name)"],
+            ["SELECT * FROM products WHERE id = $1", 500213, 1.1, "Index Scan using products_pkey"]
+          ]
+        }
+      }
+    }
+  },
+  "expected": {
+    "category": "db_slow_query",
+    "required_tools": ["read_logs", "query_db"],
+    "runbook_category": "db_slow_query"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "id": "s03_db_connections",
+  "description": "A reporting worker leaks sessions 'idle in transaction' and exhausts Postgres connection slots.",
+  "alert": {
+    "title": "user-api returning 500s",
+    "service": "user-api",
+    "description": "HTTP 500 rate 27% on user-api for 10 minutes; errors reference the database.",
+    "labels": {"env": "prod", "team": "identity"}
+  },
+  "environment": {
+    "logs": {
+      "user-api": [
+        "2026-12-02T13:20:01Z INFO  GET /health 200",
+        "2026-12-02T13:20:04Z ERROR psycopg2.OperationalError: FATAL:  remaining connection slots are reserved for non-replication superuser connections",
+        "2026-12-02T13:20:04Z ERROR POST /v1/profile 500 (db unavailable)",
+        "2026-12-02T13:20:06Z WARN  retrying db connect (attempt 2/3)",
+        "2026-12-02T13:20:09Z ERROR POST /v1/login 500 (db unavailable)"
+      ]
+    },
+    "db": {
+      "tables": {
+        "db_connections": {
+          "columns": ["application", "state", "count"],
+          "rows": [
+            ["report-worker", "idle in transaction", 74],
+            ["user-api", "active", 20],
+            ["admin-console", "idle", 2]
+          ]
+        },
+        "slow_queries": {
+          "columns": ["query", "calls", "mean_ms", "plan_hint"],
+          "rows": [
+            ["SELECT * FROM users WHERE id = $1", 912004, 1.4, "Index Scan using users_pkey"]
+          ]
+        }
+      }
+    }
+  },
+  "expected": {
+    "category": "db_connection_exhaustion",
+    "required_tools": ["read_logs", "query_db"],
+    "runbook_category": "db_connection_exhaustion"
+  }
+}

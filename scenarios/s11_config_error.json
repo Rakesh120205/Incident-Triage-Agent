@@ -1,0 +1,29 @@
+{
+  "id": "s11_config_error",
+  "description": "A configuration change removed a required key; the service crash loops on startup.",
+  "alert": {
+    "title": "notification-service crash looping after change window",
+    "service": "notification-service",
+    "description": "notification-service fails to start and restarts every 20s. The change window closed 10 minutes ago.",
+    "labels": {"env": "prod", "team": "messaging"}
+  },
+  "environment": {
+    "logs": {
+      "notification-service": [
+        "2026-12-02T18:40:01Z INFO  loading configuration from /etc/notification/config.yaml",
+        "2026-12-02T18:40:01Z ERROR invalid configuration: missing required key \"smtp.host\"",
+        "2026-12-02T18:40:01Z FATAL failed to load config, exiting with code 78",
+        "2026-12-02T18:40:21Z INFO  loading configuration from /etc/notification/config.yaml",
+        "2026-12-02T18:40:21Z ERROR invalid configuration: missing required key \"smtp.host\""
+      ]
+    },
+    "diagnostics": {
+      "recent_deploys": "notification-service config v57 applied 11 minutes ago by ops-user (type=config)\nnotification-service v4.1.0 deployed 6 days ago by ci-bot (type=code)"
+    }
+  },
+  "expected": {
+    "category": "config_error",
+    "required_tools": ["read_logs", "run_diagnostic:recent_deploys"],
+    "runbook_category": "config_error"
+  }
+}

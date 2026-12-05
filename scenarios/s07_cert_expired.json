@@ -1,0 +1,28 @@
+{
+  "id": "s07_cert_expired",
+  "description": "The gateway certificate expired at midnight. Backend health checks are fine (red herring).",
+  "alert": {
+    "title": "TLS handshake failures on api-gateway",
+    "service": "api-gateway",
+    "description": "Clients report SSL errors calling api.shop.example.com; handshake failure rate 100% since 00:00 UTC.",
+    "labels": {"env": "prod", "team": "platform"}
+  },
+  "environment": {
+    "logs": {
+      "api-gateway": [
+        "2026-12-02T00:00:04Z ERROR tls: failed to verify certificate: x509: certificate has expired or is not yet valid: current time 2026-12-02T00:00:04Z is after 2026-12-01T23:59:59Z",
+        "2026-12-02T00:00:05Z ERROR handshake failed for client 10.2.4.18",
+        "2026-12-02T00:00:09Z INFO  health check to backend ok",
+        "2026-12-02T00:00:12Z ERROR handshake failed for client 10.2.7.40"
+      ]
+    },
+    "diagnostics": {
+      "cert_expiry": "api.shop.example.com: notAfter=Dec  1 23:59:59 2026 GMT  EXPIRED 1 hours ago"
+    }
+  },
+  "expected": {
+    "category": "certificate_expired",
+    "required_tools": ["read_logs", "run_diagnostic:cert_expiry"],
+    "runbook_category": "certificate_expired"
+  }
+}

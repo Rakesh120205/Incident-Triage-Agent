@@ -1,0 +1,29 @@
+{
+  "id": "s08_dns_failure",
+  "description": "The primary DNS resolver returns SERVFAIL while the target IP is reachable.",
+  "alert": {
+    "title": "inventory-api cannot reach payments-gateway",
+    "service": "inventory-api",
+    "description": "inventory-api reports failures calling payments-gateway.internal since 03:12 UTC. Other services are fine.",
+    "labels": {"env": "prod", "team": "supply"}
+  },
+  "environment": {
+    "logs": {
+      "inventory-api": [
+        "2026-12-02T03:12:20Z ERROR dial tcp: lookup payments-gateway.internal on 10.0.0.2:53: server misbehaving",
+        "2026-12-02T03:12:21Z ERROR Get \"http://payments-gateway.internal/v1/charge\": dial tcp: lookup payments-gateway.internal: no such host",
+        "2026-12-02T03:12:22Z WARN  retrying (3/3)",
+        "2026-12-02T03:12:30Z INFO  GET /stock 200 18ms"
+      ]
+    },
+    "diagnostics": {
+      "dns_check": "resolver 10.0.0.2: SERVFAIL for payments-gateway.internal (query time: 5003 msec)\nresolver 10.0.0.3: payments-gateway.internal -> 10.4.7.21 OK",
+      "network_connectivity": "10.4.7.21:443 reachable (rtt 1.2 ms)"
+    }
+  },
+  "expected": {
+    "category": "dns_failure",
+    "required_tools": ["read_logs", "run_diagnostic:dns_check"],
+    "runbook_category": "dns_failure"
+  }
+}

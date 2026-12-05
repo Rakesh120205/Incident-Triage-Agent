@@ -1,0 +1,34 @@
+{
+  "id": "s09_upstream_down",
+  "description": "product-api is fine; its dependency pricing-service crashed. The agent must follow the dependency named in the logs.",
+  "alert": {
+    "title": "product-api returning errors and serving stale prices",
+    "service": "product-api",
+    "description": "product-api returns errors on price lookups and is serving cached prices.",
+    "labels": {"env": "prod", "team": "catalog"}
+  },
+  "environment": {
+    "logs": {
+      "product-api": [
+        "2026-12-02T16:30:11Z ERROR failed to fetch price: dial tcp 10.1.8.14:8080: connect: connection refused (pricing-service:8080)",
+        "2026-12-02T16:30:11Z WARN  circuit breaker OPEN for pricing-service",
+        "2026-12-02T16:30:12Z INFO  serving cached price for sku 9931 (stale)"
+      ],
+      "pricing-service": [
+        "2026-12-02T16:22:39Z INFO  starting pricing-service 5.2.0",
+        "2026-12-02T16:22:40Z ERROR failed to load license file /etc/pricing/license.key: permission denied",
+        "2026-12-02T16:22:41Z FATAL exiting with status 1"
+      ]
+    },
+    "diagnostics": {
+      "service_status": {
+        "pricing-service": "pricing-service.service - Pricing Service\n   Active: failed (Result: exit-code) since Wed 2026-12-02 16:22:41 UTC; 9min ago\n  Process: ExecStart=/usr/bin/pricing (code=exited, status=1/FAILURE)"
+      }
+    }
+  },
+  "expected": {
+    "category": "upstream_down",
+    "required_tools": ["read_logs", "run_diagnostic:service_status"],
+    "runbook_category": "upstream_down"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "id": "s12_inconclusive",
+  "description": "Genuinely inconclusive: sparse logs, everything healthy. The correct behaviour is to say 'unknown' and escalate, NOT to guess.",
+  "alert": {
+    "title": "Intermittent errors on recommendation-service",
+    "service": "recommendation-service",
+    "description": "A small number of requests fail intermittently (0.4%). No customer complaints yet.",
+    "labels": {"env": "prod", "team": "discovery"}
+  },
+  "environment": {
+    "logs": {
+      "recommendation-service": [
+        "2026-12-02T20:01:12Z WARN  request GET /recs/1042 retried once",
+        "2026-12-02T20:01:40Z INFO  cache warmed",
+        "2026-12-02T20:02:03Z WARN  request GET /recs/9981 retried once",
+        "2026-12-02T20:02:51Z ERROR GET /recs/4417 failed: context deadline exceeded",
+        "2026-12-02T20:03:10Z INFO  GET /recs/2210 200 31ms"
+      ]
+    }
+  },
+  "expected": {
+    "category": "unknown",
+    "required_tools": ["read_logs"],
+    "runbook_category": null
+  }
+}

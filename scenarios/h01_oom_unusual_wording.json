@@ -1,0 +1,32 @@
+{
+  "id": "h01_oom_unusual_wording",
+  "split": "holdout",
+  "description": "Memory exhaustion described without the usual keywords (exitCode=137, RSS vs limit).",
+  "alert": {
+    "title": "ingest-worker keeps getting replaced by the scheduler",
+    "service": "ingest-worker",
+    "description": "ingest-worker pods are replaced every few minutes; throughput is near zero.",
+    "labels": {"env": "prod", "team": "data"}
+  },
+  "environment": {
+    "logs": {
+      "ingest-worker": [
+        "2026-12-02T10:00:01Z INFO  batch 811 started, buffering 250000 records",
+        "2026-12-02T10:01:30Z WARN  RSS 1.9GiB of 2.0GiB limit, buffer still growing",
+        "2026-12-02T10:01:52Z INFO  batch 811 buffering 480000 records",
+        "2026-12-02T10:02:03Z INFO  process terminated by signal 9"
+      ]
+    },
+    "diagnostics": {
+      "service_status": {
+        "ingest-worker": "ingest-worker: Running, restarts=9, last state: Terminated (reason=Error exitCode=137)"
+      },
+      "memory_usage": "Container working set: 2047Mi, limit: 2048Mi"
+    }
+  },
+  "expected": {
+    "category": "oom_memory",
+    "required_tools": ["read_logs"],
+    "runbook_category": "oom_memory"
+  }
+}

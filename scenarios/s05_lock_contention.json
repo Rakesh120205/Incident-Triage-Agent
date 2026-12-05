@@ -1,0 +1,41 @@
+{
+  "id": "s05_lock_contention",
+  "description": "A batch archive job holds row locks and blocks order updates.",
+  "alert": {
+    "title": "order-service updates timing out",
+    "service": "order-service",
+    "description": "PUT /orders/{id} requests time out after 30s; the database appears to be waiting.",
+    "labels": {"env": "prod", "team": "orders"}
+  },
+  "environment": {
+    "logs": {
+      "order-service": [
+        "2026-12-02T16:01:10Z INFO  PUT /orders/7730 200 41ms",
+        "2026-12-02T16:01:44Z ERROR deadlock detected: process 4411 waits for ShareLock on transaction 982114; blocked by process 4398",
+        "2026-12-02T16:01:44Z ERROR could not obtain lock on row in relation \"orders\"",
+        "2026-12-02T16:02:14Z WARN  PUT /orders/7731 timed out after 30000ms"
+      ]
+    },
+    "db": {
+      "tables": {
+        "db_connections": {
+          "columns": ["application", "state", "count"],
+          "rows": [["order-service", "active", 14], ["archive-job", "active", 1]]
+        },
+        "slow_queries": {
+          "columns": ["query", "calls", "mean_ms", "plan_hint"],
+          "rows": [["SELECT * FROM orders WHERE id = $1", 220100, 2.0, "Index Scan using orders_pkey"]]
+        },
+        "lock_waits": {
+          "columns": ["blocked_pid", "blocking_pid", "relation", "wait_seconds", "blocked_query", "blocking_query"],
+          "rows": [[4411, 4398, "orders", 212, "UPDATE orders SET status = $1 WHERE id = $2", "UPDATE orders SET status = 'archived' WHERE created_at < '2026-01-01' -- archive job"]]
+        }
+      }
+    }
+  },
+  "expected": {
+    "category": "db_lock_contention",
+    "required_tools": ["read_logs", "query_db"],
+    "runbook_category": "db_lock_contention"
+  }
+}

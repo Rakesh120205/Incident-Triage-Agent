@@ -1,0 +1,29 @@
+{
+  "id": "h02_dns_unusual_wording",
+  "split": "holdout",
+  "description": "DNS failure described as getaddrinfo EAI_AGAIN and resolver timeouts.",
+  "alert": {
+    "title": "billing-worker cannot call ledger service",
+    "service": "billing-worker",
+    "description": "billing-worker jobs fail when calling ledger.internal; other hosts are fine.",
+    "labels": {"env": "prod", "team": "finance"}
+  },
+  "environment": {
+    "logs": {
+      "billing-worker": [
+        "2026-12-02T05:10:11Z ERROR getaddrinfo EAI_AGAIN ledger.internal",
+        "2026-12-02T05:10:41Z ERROR getaddrinfo EAI_AGAIN ledger.internal",
+        "2026-12-02T05:10:42Z INFO  job 3321 deferred"
+      ]
+    },
+    "diagnostics": {
+      "dns_check": "resolver 10.0.0.2: no response within 5s for ledger.internal\nresolver 10.0.0.3: ledger.internal -> 10.6.2.9 answered in 3 ms",
+      "network_connectivity": "10.6.2.9:443 reachable (rtt 0.9 ms)"
+    }
+  },
+  "expected": {
+    "category": "dns_failure",
+    "required_tools": ["read_logs"],
+    "runbook_category": "dns_failure"
+  }
+}

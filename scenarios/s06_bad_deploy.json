@@ -1,0 +1,29 @@
+{
+  "id": "s06_bad_deploy",
+  "description": "Errors start 2 minutes after a code release. The alert never mentions a deploy, so the agent must find it in a follow-up round. Memory is normal (red herring: a benign heap warning).",
+  "alert": {
+    "title": "Elevated 5xx on cart-service",
+    "service": "cart-service",
+    "description": "5xx rate rose from 0.1% to 22% on cart-service starting 14:05 UTC.",
+    "labels": {"env": "prod", "team": "storefront"}
+  },
+  "environment": {
+    "logs": {
+      "cart-service": [
+        "2026-12-02T14:04:58Z INFO  GET /cart 200 12ms",
+        "2026-12-02T14:05:03Z ERROR NullPointerException at com.shop.cart.PromoCalculator.apply(PromoCalculator.java:57)",
+        "2026-12-02T14:05:03Z ERROR GET /cart 500",
+        "2026-12-02T14:05:09Z ERROR NullPointerException at com.shop.cart.PromoCalculator.apply(PromoCalculator.java:57)",
+        "2026-12-02T14:05:40Z WARN  heap used 41%"
+      ]
+    },
+    "diagnostics": {
+      "recent_deploys": "cart-service v2.14.0 deployed 4 minutes ago by ci-bot (type=code)\ncart-service v2.13.4 deployed 9 days ago by ci-bot"
+    }
+  },
+  "expected": {
+    "category": "bad_deploy",
+    "required_tools": ["read_logs", "run_diagnostic:recent_deploys"],
+    "runbook_category": "bad_deploy"
+  }
+}

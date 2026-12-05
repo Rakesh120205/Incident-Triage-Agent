@@ -1,0 +1,41 @@
+{
+  "id": "h03_lock_unusual_wording",
+  "split": "holdout",
+  "description": "Lock contention where the logs only show timeouts; the lock_waits view holds the answer.",
+  "alert": {
+    "title": "inventory updates hanging",
+    "service": "inventory-service",
+    "description": "Stock update requests hang for 30 seconds then fail. Database CPU is low.",
+    "labels": {"env": "prod", "team": "supply"}
+  },
+  "environment": {
+    "logs": {
+      "inventory-service": [
+        "2026-12-02T12:00:01Z INFO  GET /stock/55 200 9ms",
+        "2026-12-02T12:00:20Z WARN  PUT /stock/55 exceeded 30s",
+        "2026-12-02T12:00:55Z WARN  PUT /stock/56 exceeded 30s"
+      ]
+    },
+    "db": {
+      "tables": {
+        "db_connections": {
+          "columns": ["application", "state", "count"],
+          "rows": [["inventory-service", "active", 9], ["nightly-recount", "active", 1]]
+        },
+        "slow_queries": {
+          "columns": ["query", "calls", "mean_ms", "plan_hint"],
+          "rows": [["SELECT * FROM stock WHERE sku = $1", 90210, 1.8, "Index Scan using stock_pkey"]]
+        },
+        "lock_waits": {
+          "columns": ["blocked_pid", "blocking_pid", "relation", "wait_seconds", "blocked_query", "blocking_query"],
+          "rows": [[7710, 7702, "stock", 188, "UPDATE stock SET qty = qty - 1 WHERE sku = $1", "UPDATE stock SET recounted = true -- nightly-recount"]]
+        }
+      }
+    }
+  },
+  "expected": {
+    "category": "db_lock_contention",
+    "required_tools": ["query_db"],
+    "runbook_category": "db_lock_contention"
+  }
+}
