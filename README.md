@@ -4,6 +4,8 @@
 
 # AI Incident Triage Agent (meet Sherlog)
 
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
+
 An agentic workflow that takes an alert (for example "checkout-service restarting repeatedly"), **investigates it with tools**, retrieves matching **runbooks (RAG)**, diagnoses a **root cause with a confidence score**, proposes a **fix**, and stops at a **human approval gate** before anything is executed.
 
 Built to run end to end on laptop with no API key (offline baseline), and to switch to a real LLM (Groq, Gemini, Ollama, OpenAI) by setting three environment variables.
@@ -161,3 +163,7 @@ python -m triage.webapp                # http://127.0.0.1:8000
 ### Deploy the live version
 
 The Dockerfile serves the UI and the API together on `$PORT`. On Render, Railway or Hugging Face Spaces, create a Docker service from this repo and add `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` as **secret environment variables**. Free tiers sleep when idle, so the first request can take a minute. Keep the static `web/demo.html` on GitHub Pages as the always-on fallback.
+
+## License
+
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
