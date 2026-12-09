@@ -6,7 +6,7 @@
 
 An agentic workflow that takes an alert (for example "checkout-service restarting repeatedly"), **investigates it with tools**, retrieves matching **runbooks (RAG)**, diagnoses a **root cause with a confidence score**, proposes a **fix**, and stops at a **human approval gate** before anything is executed.
 
-Built to run end to end on a laptop with no API key (offline baseline), and to switch to a real LLM (Groq, Gemini, Ollama, OpenAI) by setting three environment variables.
+Built to run end to end on laptop with no API key (offline baseline), and to switch to a real LLM (Groq, Gemini, Ollama, OpenAI) by setting three environment variables.
 
 ```
 alert
