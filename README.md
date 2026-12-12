@@ -1,6 +1,6 @@
 ![Sherlog demo](docs/sherlog-demo.gif)
 
-**Live demo:** https://rakesh120205.github.io/Incident-Triage-Agent/
+**Live demo:** [https://rakesh120205.github.io/Incident-Triage-Agent/](https://rakesh120205.github.io/Incident-Triage-Agent/)
 
 
 # AI Incident Triage Agent (meet Sherlog)
@@ -125,7 +125,7 @@ tests/         38 tests
 
 A browser UI shows the agent working: evidence appears as it is collected, a confidence gauge shows when it would escalate, and you approve or reject the proposed fix yourself (approval only records a dry run; nothing is ever executed).
 
-**Deployed demo:** https://rakesh120205.github.io/Incident-Triage-Agent/
+**Deployed demo:** [https://rakesh120205.github.io/Incident-Triage-Agent/](https://rakesh120205.github.io/Incident-Triage-Agent/)
 
 **Live mode** (runs the real agent on the simulated incidents):
 
